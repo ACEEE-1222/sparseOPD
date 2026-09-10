@@ -1,0 +1,31 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "sparse-opd"
+version = "0.2.0"
+description = "On-policy recovery for sparse language models"
+license = "Apache-2.0"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["torch>=2.7,<2.12", "transformers>=4.57.6,<6", "numpy>=1.26", "safetensors", "pyyaml"]
+
+[project.optional-dependencies]
+qwen = ["transformers==4.57.6"]
+ministral = ["transformers==5.5.4", "mistral-common==1.11.6"]
+data = ["datasets>=3,<5"]
+test = ["pytest>=8"]
+
+[project.scripts]
+sparse-opd = "sparse_opd.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["sparse_opd"]
+
+[tool.hatch.build.targets.sdist]
+include = ["sparse_opd", "configs", "scripts", "tests", "docs", "README.md", "README.zh-CN.md", "pyproject.toml", "THIRD_PARTY_NOTICES.md", "LICENSE", ".gitignore"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
