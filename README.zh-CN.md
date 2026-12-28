@@ -28,7 +28,6 @@
 ## 最新动态
 
 - **[2026.12]** **SparseOPD** 已被 **ICLR 2027** 录用！
-- **[2026.12]** 公开代码仓已补齐 **LowP-40** 选择性在策略蒸馏（`--method lowp40`）、**Block-Top-p** 动态路由（`mode="block_topp"`）与交互式 Project Page。
 
 ## 方法概述
 

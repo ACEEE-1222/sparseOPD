@@ -28,7 +28,6 @@
 ## News
 
 - **[2026.12]** **SparseOPD** has been accepted to **ICLR 2027**!
-- **[2026.12]** Updated public release with complete **LowP-40** selective on-policy distillation (`--method lowp40`), **Block-Top-p** routing (`mode="block_topp"`), and the interactive Project Page.
 
 ## Overview
 
