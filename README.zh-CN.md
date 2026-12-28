@@ -142,7 +142,7 @@ sparse-opd score --benchmark aime --input runs/eval/aime.jsonl --output runs/eva
 ```bibtex
 @inproceedings{hong2027sparseopd,
   title={Learn from Your Better Self: On-Policy Recovery for Sparse Language Models},
-  author={Hong, Zhiyi and Yang, Yi and Qiu, Quantong and Li, Juntao and Zhang, Min},
+  author={Hong, Zhiyi and Yang, Yi and Qiu, Quantong and Lou, Yihang and Hou, Jianye and Xia, Wenwen and Yang, Junwei and Li, Juntao},
   booktitle={International Conference on Learning Representations (ICLR)},
   year={2027}
 }
