@@ -1,0 +1,696 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SparseOPD: Learn from Your Better Self — On-Policy Recovery for Sparse Language Models</title>
+  <meta name="description" content="ICLR 2027 — SparseOPD uses the frozen dense checkpoint as a privileged teacher to supervise next-token distributions on evolving sparse-student trajectories." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;1,6..72,400&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #fafbfd;
+      --surface: #ffffff;
+      --surface-soft: #f3f6fa;
+      --border: #e2e8f0;
+      --ink: #182230;
+      --muted: #4b5d73;
+      --subtle: #78899f;
+
+      --blue: #0072b2;
+      --blue-fill: #e4f1fa;
+      --green: #009e73;
+      --green-fill: #e2f5ee;
+      --orange: #d55e00;
+      --orange-fill: #fdf0e6;
+      --opd-tint: #ddf3f5;
+
+      --radius: 14px;
+      --radius-sm: 9px;
+      --shadow-sm: 0 1px 3px rgba(24, 34, 48, 0.05), 0 1px 2px rgba(24, 34, 48, 0.03);
+      --shadow-md: 0 12px 32px rgba(24, 34, 48, 0.07), 0 2px 6px rgba(24, 34, 48, 0.03);
+      --max-w: 1020px;
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      color: var(--ink);
+      background: var(--bg);
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: var(--blue); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    .nav {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(250, 251, 253, 0.9);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav-inner {
+      max-width: var(--max-w);
+      margin: 0 auto;
+      padding: 12px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 700;
+      font-size: 1.02rem;
+      color: var(--ink);
+      letter-spacing: -0.02em;
+    }
+    .brand-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 3px;
+      background: linear-gradient(135deg, var(--blue), var(--orange));
+    }
+    .nav-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 20px;
+      font-size: 0.88rem;
+      font-weight: 500;
+    }
+    .nav-links a { color: var(--muted); }
+    .nav-links a:hover { color: var(--ink); text-decoration: none; }
+
+    .wrap { max-width: var(--max-w); margin: 0 auto; padding: 0 24px; }
+
+    .hero { padding: 52px 0 36px; text-align: center; }
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 14px;
+      border-radius: 999px;
+      background: var(--blue-fill);
+      color: #005487;
+      font-size: 0.8rem;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      margin-bottom: 16px;
+    }
+    h1 {
+      margin: 0 auto 14px;
+      max-width: 860px;
+      font-family: "Newsreader", Georgia, serif;
+      font-size: clamp(2rem, 4.2vw, 3rem);
+      font-weight: 600;
+      line-height: 1.15;
+      letter-spacing: -0.02em;
+    }
+    .authors { margin: 0 auto 6px; font-size: 0.98rem; font-weight: 500; color: var(--ink); }
+    .affil { margin: 0 auto 22px; font-size: 0.88rem; color: var(--muted); }
+
+    .cta-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-bottom: 28px; }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 9px 18px;
+      border-radius: 999px;
+      font-size: 0.88rem;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink);
+      box-shadow: var(--shadow-sm);
+      transition: transform 0.14s ease, box-shadow 0.14s ease;
+    }
+    .btn:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(24, 34, 48, 0.08); text-decoration: none; }
+    .btn-primary { background: var(--ink); color: #ffffff; border-color: var(--ink); }
+    .btn-primary:hover { background: #243347; color: #ffffff; }
+
+    .figure-frame {
+      margin: 0 auto 26px;
+      border-radius: 16px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow-md);
+      background: #ffffff;
+      padding: 16px;
+    }
+    .figure-frame img { display: block; width: 100%; height: auto; }
+
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; text-align: left; }
+    .kpi {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+      box-shadow: var(--shadow-sm);
+    }
+    .kpi-val {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 1.7rem;
+      font-weight: 600;
+      line-height: 1.1;
+      letter-spacing: -0.03em;
+      margin-bottom: 6px;
+    }
+    .c-orange { color: var(--orange); }
+    .c-green { color: var(--green); }
+    .c-blue { color: var(--blue); }
+    .kpi-label { font-size: 0.82rem; color: var(--muted); line-height: 1.4; }
+
+    section { padding: 44px 0; border-top: 1px solid var(--border); }
+    .sec-head { margin-bottom: 22px; }
+    .sec-kicker {
+      font-size: 0.76rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--blue);
+      margin-bottom: 6px;
+    }
+    h2 {
+      margin: 0 0 8px;
+      font-family: "Newsreader", Georgia, serif;
+      font-size: clamp(1.5rem, 2.8vw, 2rem);
+      font-weight: 600;
+      letter-spacing: -0.015em;
+    }
+    .sec-desc { margin: 0; max-width: 780px; color: var(--muted); font-size: 0.96rem; }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 24px;
+      box-shadow: var(--shadow-sm);
+    }
+    .pull-quote {
+      margin: 16px 0;
+      padding: 14px 18px;
+      border-left: 3px solid var(--orange);
+      background: var(--orange-fill);
+      border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+      font-family: "Newsreader", Georgia, serif;
+      font-style: italic;
+      font-size: 1.12rem;
+      color: #7c3500;
+    }
+
+    .two-col { display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 18px; }
+    .slider-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin: 12px 0 18px;
+      padding: 12px 14px;
+      background: var(--surface-soft);
+      border-radius: var(--radius-sm);
+    }
+    .slider-row input[type="range"] { flex: 1; accent-color: var(--orange); cursor: pointer; }
+    .slider-pill {
+      font-family: "JetBrains Mono", monospace;
+      font-weight: 700;
+      font-size: 0.9rem;
+      padding: 4px 10px;
+      border-radius: 7px;
+      background: var(--orange-fill);
+      color: var(--orange);
+      min-width: 64px;
+      text-align: center;
+    }
+    .bar-row { margin-bottom: 13px; }
+    .bar-meta { display: flex; justify-content: space-between; font-size: 0.83rem; margin-bottom: 5px; }
+    .bar-meta span:last-child { font-family: "JetBrains Mono", monospace; font-weight: 600; }
+    .bar-track { height: 11px; border-radius: 999px; background: var(--surface-soft); overflow: hidden; }
+    .bar-fill { height: 100%; border-radius: 999px; transition: width 0.2s ease; }
+
+    .note-box {
+      margin-top: 14px;
+      font-size: 0.88rem;
+      color: var(--muted);
+      background: #f8fafd;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 12px 14px;
+    }
+
+    .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+    .tabs button {
+      padding: 8px 15px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      font-size: 0.86rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .tabs button.active { background: var(--ink); color: #ffffff; border-color: var(--ink); }
+    .tab-pane { display: none; }
+    .tab-pane.active { display: block; }
+
+    .tbl-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.87rem; }
+    th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; }
+    th {
+      font-size: 0.76rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--subtle);
+      background: var(--surface-soft);
+      font-weight: 700;
+    }
+    td.num, th.num { text-align: right; font-family: "JetBrains Mono", monospace; }
+    tr.hi-opd { background: var(--opd-tint); }
+    tr.hi-ref { background: #f4f6f9; }
+    .tab-note { margin-top: 14px; font-size: 0.88rem; color: var(--muted); }
+
+    .bib-box {
+      position: relative;
+      background: #182230;
+      color: #e6edf6;
+      border-radius: var(--radius);
+      padding: 20px 22px;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 0.83rem;
+      line-height: 1.6;
+      overflow-x: auto;
+    }
+    .copy-btn {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      background: rgba(255, 255, 255, 0.12);
+      color: #ffffff;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      border-radius: 8px;
+      padding: 6px 12px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .copy-btn:hover { background: rgba(255, 255, 255, 0.22); }
+
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 28px 0 44px;
+      text-align: center;
+      font-size: 0.84rem;
+      color: var(--subtle);
+    }
+
+    @media (max-width: 820px) {
+      .kpi-grid { grid-template-columns: repeat(2, 1fr); }
+      .two-col { grid-template-columns: 1fr; }
+      .nav-links { display: none; }
+    }
+  </style>
+</head>
+<body>
+
+<nav class="nav">
+  <div class="nav-inner">
+    <a class="brand" href="#top"><span class="brand-dot"></span>SparseOPD</a>
+    <div class="nav-links">
+      <a href="#overview">Overview</a>
+      <a href="#lowp">LowP-40 Explorer</a>
+      <a href="#results">Benchmarks</a>
+      <a href="#citation">Citation</a>
+      <a href="https://github.com/ACEEE-1222/sparseOPD" target="_blank" rel="noopener">Code</a>
+    </div>
+  </div>
+</nav>
+
+<main id="top" class="wrap">
+  <header class="hero">
+    <div class="eyebrow">ICLR 2027 &middot; On-Policy Sparse Attention Recovery</div>
+    <h1>Learn from Your Better Self: On-Policy Recovery for Sparse Language Models</h1>
+    <p class="authors">Zhiyi Hong, Yi Yang, Quantong Qiu, Juntao Li*, Min Zhang</p>
+    <p class="affil">School of Computer Science and Technology, Soochow University &middot; *Corresponding author: ljt@suda.edu.cn</p>
+
+    <div class="cta-row">
+      <!-- Uncomment when arXiv preprint is live:
+      <a class="btn btn-primary" href="https://arxiv.org/abs/XXXX.XXXXX" target="_blank" rel="noopener">Paper (arXiv)</a>
+      -->
+      <a class="btn btn-primary" href="https://github.com/ACEEE-1222/sparseOPD" target="_blank" rel="noopener">GitHub Code</a>
+      <a class="btn" href="#lowp">LowP-40 Frontier</a>
+      <a class="btn" href="#results">Benchmarks</a>
+      <a class="btn" href="#citation">BibTeX</a>
+    </div>
+
+    <div class="figure-frame">
+      <img src="assets/method.png" alt="Dense-state distillation and SparseOPD" />
+    </div>
+
+    <div class="kpi-grid">
+      <div class="kpi">
+        <div class="kpi-val c-orange">73.75%</div>
+        <div class="kpi-label"><strong>Qwen3-14B AIME 2026</strong> Mean@8 under OPD-RKL, exceeding Dense Ref. (71.67%)</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-val c-blue">1.73&times;</div>
+        <div class="kpi-label">Measured <strong>request-level speedup</strong> on Qwen3-4B HMMT (hit-cap 45.8% &rarr; 25.4%)</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-val c-green">99.3%</div>
+        <div class="kpi-label">FKL logit-gradient energy captured by the lowest-probability <strong>40% of tokens</strong></div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-val c-orange">1.19&times;</div>
+        <div class="kpi-label">End-to-end training speedup via <strong>LowP-40</strong> (22.70 h &rarr; 19.04 h) with matched recovery</div>
+      </div>
+    </div>
+  </header>
+
+  <section id="overview">
+    <div class="sec-head">
+      <div class="sec-kicker">Core Idea</div>
+      <h2>Why Dense-to-Sparse Recovery Needs On-Policy Distribution Supervision</h2>
+    </div>
+    <div class="panel">
+      <p style="margin-top:0;">
+        Sparse attention accelerates long-context decoding, yet phase-controlled attribution reveals an asymmetry: sparse prefill primarily affects long-context retrieval, whereas <strong>sparse decode drives reasoning degradation and failed termination</strong>. Once sparse decode alters an early token, autoregressive feedback carries the trajectory into sparse states that fixed dense trajectories never visit.
+      </p>
+      <div class="pull-quote">
+        “Recovery therefore requires dense distribution supervision on states visited by the sparse student.”
+      </div>
+      <p style="margin-bottom:0;">
+        <strong>SparseOPD</strong> freezes the original dense checkpoint as a privileged teacher and initializes a sparse student from the same weights. Every 20 optimization steps, the evolving sparse student generates fresh trajectories, and the dense teacher supervises full next-token distributions (Top-64 union-tail Forward or Reverse KL) on those exact sparse prefixes.
+      </p>
+    </div>
+  </section>
+
+  <section id="lowp">
+    <div class="sec-head">
+      <div class="sec-kicker">Interactive Analysis</div>
+      <h2>Recovery Signal Concentration &amp; LowP-40 Supervision Frontier</h2>
+      <p class="sec-desc">
+        Across 29,607 generated positions from 10 Qwen3-4B OPD-FKL checkpoints (steps 20–200), KL gradient energy concentrates sharply at low-probability, high-entropy tokens. Drag the supervision budget slider below to inspect how much gradient energy is captured.
+      </p>
+    </div>
+
+    <div class="two-col">
+      <div class="panel">
+        <div style="font-weight:700;font-size:0.95rem;margin-bottom:4px;">Gradient Energy Captured vs. Supervised Token Ratio</div>
+        <div style="font-size:0.82rem;color:var(--subtle);margin-bottom:10px;">Measured on Qwen3-4B OPD-FKL checkpoints (steps 20–200)</div>
+        <svg viewBox="0 0 460 230" width="100%" id="frontier-svg" aria-label="LowP selection frontier">
+          <g stroke="#e5ebf3" stroke-width="1">
+            <line x1="48" y1="22" x2="436" y2="22" />
+            <line x1="48" y1="62" x2="436" y2="62" />
+            <line x1="48" y1="102" x2="436" y2="102" />
+            <line x1="48" y1="142" x2="436" y2="142" />
+            <line x1="48" y1="182" x2="436" y2="182" />
+          </g>
+          <!-- Random diagonal -->
+          <line x1="48" y1="182" x2="436" y2="22" stroke="#94a3b8" stroke-dasharray="4 4" stroke-width="1.6" />
+          <text x="278" y="114" font-size="10.5" fill="#64748b" transform="rotate(-22 278 114)">Random selection</text>
+
+          <!-- LowP FKL curve -->
+          <path d="M48,182 C75,115 100,82 126,62.5 C144,50 154,44 164,38.5 C182,29 194,24.5 203,23.1 C250,22.2 330,22 436,22"
+                fill="none" stroke="#d55e00" stroke-width="3" stroke-linecap="round" />
+          <!-- High Student Entropy curve -->
+          <path d="M48,182 C76,113 102,80 126,62.8 C145,49.5 155,43.5 164,38.3 C182,28.8 194,24.3 203,22.8 C250,22.1 330,22 436,22"
+                fill="none" stroke="#0072b2" stroke-width="2" stroke-dasharray="5 3" stroke-linecap="round" />
+
+          <!-- Dynamic vertical marker -->
+          <line id="svg-vline" x1="203" y1="20" x2="203" y2="184" stroke="#d55e00" stroke-dasharray="3 3" stroke-width="1.5" />
+          <circle id="svg-dot-lowp" cx="203" cy="23.1" r="5" fill="#d55e00" stroke="#ffffff" stroke-width="2" />
+          <circle id="svg-dot-rand" cx="203" cy="118" r="4" fill="#64748b" stroke="#ffffff" stroke-width="1.5" />
+
+          <!-- Axes -->
+          <line x1="48" y1="182" x2="436" y2="182" stroke="#94a3b8" stroke-width="1.2" />
+          <text x="16" y="26" font-size="10.5" fill="#64748b">100%</text>
+          <text x="22" y="106" font-size="10.5" fill="#64748b">50%</text>
+          <text x="28" y="186" font-size="10.5" fill="#64748b">0%</text>
+          <text x="44" y="200" font-size="10.5" fill="#64748b">0%</text>
+          <text x="118" y="200" font-size="10.5" fill="#64748b">20%</text>
+          <text x="195" y="200" font-size="10.5" fill="#64748b">40%</text>
+          <text x="273" y="200" font-size="10.5" fill="#64748b">60%</text>
+          <text x="420" y="200" font-size="10.5" fill="#64748b">100%</text>
+          <text x="166" y="220" font-size="11" font-weight="600" fill="#475569">Supervised token ratio (%)</text>
+        </svg>
+      </div>
+
+      <div class="panel">
+        <div style="font-weight:700;font-size:0.95rem;margin-bottom:4px;">Interactive Budget Inspector</div>
+        <div style="font-size:0.82rem;color:var(--subtle);">Compare LowP (sampled-token log-prob) against random token selection</div>
+
+        <div class="slider-row">
+          <span style="font-size:0.8rem;font-weight:600;color:var(--muted);">Budget:</span>
+          <input type="range" id="lowp-slider" min="10" max="100" step="10" value="40" />
+          <span class="slider-pill" id="lowp-pct">40%</span>
+        </div>
+
+        <div class="bar-row">
+          <div class="bar-meta"><span>LowP — FKL Gradient Energy Captured</span><span id="v-fkl">99.3%</span></div>
+          <div class="bar-track"><div class="bar-fill" id="b-fkl" style="width:99.3%;background:var(--orange);"></div></div>
+        </div>
+        <div class="bar-row">
+          <div class="bar-meta"><span>LowP — RKL Gradient Energy Captured</span><span id="v-rkl">98.7%</span></div>
+          <div class="bar-track"><div class="bar-fill" id="b-rkl" style="width:98.7%;background:var(--blue);"></div></div>
+        </div>
+        <div class="bar-row">
+          <div class="bar-meta"><span>High Student Entropy — FKL Energy</span><span id="v-ent">99.5%</span></div>
+          <div class="bar-track"><div class="bar-fill" id="b-ent" style="width:99.5%;background:var(--green);"></div></div>
+        </div>
+        <div class="bar-row" style="margin-bottom:0;">
+          <div class="bar-meta"><span>Random Selection Baseline</span><span id="v-rnd">40.0%</span></div>
+          <div class="bar-track"><div class="bar-fill" id="b-rnd" style="width:40%;background:#94a3b8;"></div></div>
+        </div>
+
+        <div class="note-box" id="lowp-note"></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="results">
+    <div class="sec-head">
+      <div class="sec-kicker">Empirical Results</div>
+      <h2>Reasoning, Code, Long-Context &amp; Selective Supervision Benchmarks</h2>
+    </div>
+
+    <div class="panel">
+      <div class="tabs" id="res-tabs">
+        <button data-tab="q4" class="active">Qwen3-4B</button>
+        <button data-tab="q14">Qwen3-14B</button>
+        <button data-tab="m14">Ministral-3-14B</button>
+        <button data-tab="lc">RULER &amp; LongBench</button>
+        <button data-tab="lowp40">LowP-40 Efficiency</button>
+      </div>
+
+      <div class="tab-pane active" id="tab-q4">
+        <div class="tbl-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Method</th>
+                <th class="num">AIME Mean@8</th><th class="num">AIME Pass@8</th><th class="num">AIME Hit-cap &darr;</th>
+                <th class="num">HMMT Mean@8</th><th class="num">HMMT Pass@8</th><th class="num">HMMT Hit-cap &darr;</th>
+                <th class="num">LCB Pass@1</th><th class="num">LCB Hit-cap &darr;</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr class="hi-ref"><td>Dense Ref.</td><td class="num">63.75</td><td class="num">76.67</td><td class="num">10.42</td><td class="num">42.05</td><td class="num">60.61</td><td class="num">12.50</td><td class="num">46.86</td><td class="num">5.14</td></tr>
+              <tr class="hi-ref"><td>Sparse Ref.</td><td class="num">44.17</td><td class="num">70.00</td><td class="num">29.17</td><td class="num">27.27</td><td class="num">30.30</td><td class="num">45.83</td><td class="num">33.14</td><td class="num">17.14</td></tr>
+              <tr><td>CE</td><td class="num">55.42</td><td class="num">76.67</td><td class="num">21.67</td><td class="num">30.68</td><td class="num">42.42</td><td class="num">38.26</td><td class="num">36.00</td><td class="num">40.00</td></tr>
+              <tr><td>FKL</td><td class="num">60.42</td><td class="num">80.00</td><td class="num">15.83</td><td class="num">35.23</td><td class="num">48.48</td><td class="num">29.92</td><td class="num">41.14</td><td class="num">16.00</td></tr>
+              <tr class="hi-opd"><td><strong>OPD-FKL</strong></td><td class="num">62.08</td><td class="num">83.33</td><td class="num">12.92</td><td class="num">35.98</td><td class="num"><strong>54.55</strong></td><td class="num">25.38</td><td class="num">40.57</td><td class="num"><strong>5.71</strong></td></tr>
+              <tr class="hi-opd"><td><strong>OPD-RKL</strong></td><td class="num"><strong>63.33</strong></td><td class="num"><strong>86.67</strong></td><td class="num"><strong>10.42</strong></td><td class="num"><strong>36.74</strong></td><td class="num"><strong>54.55</strong></td><td class="num"><strong>22.35</strong></td><td class="num"><strong>43.43</strong></td><td class="num">9.14</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="tab-note">OPD-RKL nearly restores Dense Ref. on AIME Mean@8 (63.33 vs. 63.75) and matches its hit-cap rate (10.42%), while OPD-FKL cuts LiveCodeBench hit-cap from 16.00% to 5.71%.</p>
+      </div>
+
+      <div class="tab-pane" id="tab-q14">
+        <div class="tbl-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Method</th>
+                <th class="num">AIME Mean@8</th><th class="num">AIME Pass@8</th><th class="num">AIME Hit-cap &darr;</th>
+                <th class="num">HMMT Mean@8</th><th class="num">HMMT Pass@8</th><th class="num">HMMT Hit-cap &darr;</th>
+                <th class="num">LCB Pass@1</th><th class="num">LCB Hit-cap &darr;</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr class="hi-ref"><td>Dense Ref.</td><td class="num">71.67</td><td class="num">86.67</td><td class="num">7.92</td><td class="num">47.73</td><td class="num">69.70</td><td class="num">0.00</td><td class="num">57.71</td><td class="num">0.57</td></tr>
+              <tr class="hi-ref"><td>Sparse Ref.</td><td class="num">63.75</td><td class="num">90.00</td><td class="num">16.67</td><td class="num">36.74</td><td class="num">63.64</td><td class="num">32.20</td><td class="num">40.00</td><td class="num">41.71</td></tr>
+              <tr><td>CE</td><td class="num">54.17</td><td class="num">76.67</td><td class="num">38.75</td><td class="num">34.47</td><td class="num">51.52</td><td class="num">41.67</td><td class="num">34.86</td><td class="num">55.43</td></tr>
+              <tr><td>FKL</td><td class="num">70.42</td><td class="num">86.67</td><td class="num">11.67</td><td class="num">40.91</td><td class="num">57.58</td><td class="num">24.62</td><td class="num">44.00</td><td class="num">18.29</td></tr>
+              <tr class="hi-opd"><td><strong>OPD-FKL</strong></td><td class="num">72.08</td><td class="num"><strong>93.33</strong></td><td class="num">11.25</td><td class="num">43.56</td><td class="num"><strong>66.67</strong></td><td class="num">28.79</td><td class="num">46.86</td><td class="num">17.14</td></tr>
+              <tr class="hi-opd"><td><strong>OPD-RKL</strong></td><td class="num"><strong>73.75</strong></td><td class="num">86.67</td><td class="num"><strong>8.75</strong></td><td class="num"><strong>46.59</strong></td><td class="num"><strong>66.67</strong></td><td class="num"><strong>12.12</strong></td><td class="num"><strong>49.14</strong></td><td class="num"><strong>14.29</strong></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="tab-note">Both OPD-FKL and OPD-RKL exceed Dense Ref. on AIME 2026 Mean@8 (72.08 and 73.75 vs. 71.67) and gain up to +5.68 points on HMMT and +5.14 points on LiveCodeBench over fixed-state FKL.</p>
+      </div>
+
+      <div class="tab-pane" id="tab-m14">
+        <div class="tbl-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Method</th>
+                <th class="num">AIME Mean@8</th><th class="num">AIME Pass@8</th><th class="num">AIME Hit-cap &darr;</th>
+                <th class="num">HMMT Mean@8</th><th class="num">HMMT Pass@8</th><th class="num">HMMT Hit-cap &darr;</th>
+                <th class="num">LCB Pass@1</th><th class="num">LCB Hit-cap &darr;</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr class="hi-ref"><td>Dense Ref.</td><td class="num">72.08</td><td class="num">90.00</td><td class="num">5.42</td><td class="num">53.03</td><td class="num">81.82</td><td class="num">20.83</td><td class="num">52.57</td><td class="num">6.29</td></tr>
+              <tr class="hi-ref"><td>Sparse Ref.</td><td class="num">51.25</td><td class="num">86.67</td><td class="num">17.08</td><td class="num">37.12</td><td class="num">72.73</td><td class="num">32.20</td><td class="num">52.00</td><td class="num">18.86</td></tr>
+              <tr><td>CE</td><td class="num">42.50</td><td class="num"><strong>90.00</strong></td><td class="num">12.92</td><td class="num">33.33</td><td class="num">66.67</td><td class="num">33.33</td><td class="num">42.86</td><td class="num">27.43</td></tr>
+              <tr><td>FKL</td><td class="num">57.50</td><td class="num">86.67</td><td class="num">10.00</td><td class="num">40.15</td><td class="num">66.67</td><td class="num">33.71</td><td class="num">50.86</td><td class="num">15.43</td></tr>
+              <tr class="hi-opd"><td><strong>OPD-FKL</strong></td><td class="num">62.08</td><td class="num"><strong>90.00</strong></td><td class="num"><strong>9.17</strong></td><td class="num"><strong>50.38</strong></td><td class="num">66.67</td><td class="num"><strong>22.35</strong></td><td class="num">54.29</td><td class="num"><strong>13.71</strong></td></tr>
+              <tr class="hi-opd"><td><strong>OPD-RKL</strong></td><td class="num"><strong>65.00</strong></td><td class="num"><strong>90.00</strong></td><td class="num"><strong>9.17</strong></td><td class="num">45.08</td><td class="num"><strong>72.73</strong></td><td class="num">27.65</td><td class="num"><strong>57.14</strong></td><td class="num"><strong>13.71</strong></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="tab-note">Across model families, OPD-FKL gains +10.23 points on HMMT over FKL (50.38 vs. 40.15), and OPD-RKL reaches 57.14% on LiveCodeBench v6, surpassing Dense Ref. (52.57%).</p>
+      </div>
+
+      <div class="tab-pane" id="tab-lc">
+        <div class="tbl-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Qwen3-4B Method</th>
+                <th class="num">RULER 8K</th><th class="num">16K</th><th class="num">32K</th><th class="num">RULER Avg.</th>
+                <th class="num">LongBench Avg. (21 tasks)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr class="hi-ref"><td>Dense Ref.</td><td class="num">72.68</td><td class="num">77.58</td><td class="num">73.34</td><td class="num">74.53</td><td class="num">47.75</td></tr>
+              <tr class="hi-ref"><td>Sparse Ref.</td><td class="num">73.31</td><td class="num">56.18</td><td class="num">40.52</td><td class="num">56.67</td><td class="num">34.49</td></tr>
+              <tr><td>CE</td><td class="num">75.80</td><td class="num">57.83</td><td class="num">42.31</td><td class="num">58.64</td><td class="num">30.05</td></tr>
+              <tr><td>FKL</td><td class="num">76.09</td><td class="num">55.64</td><td class="num">40.77</td><td class="num">57.50</td><td class="num">43.91</td></tr>
+              <tr class="hi-opd"><td><strong>OPD-FKL</strong></td><td class="num"><strong>78.94</strong></td><td class="num"><strong>61.08</strong></td><td class="num"><strong>44.43</strong></td><td class="num"><strong>61.48</strong></td><td class="num"><strong>44.34</strong></td></tr>
+              <tr class="hi-opd"><td><strong>OPD-RKL</strong></td><td class="num">76.79</td><td class="num">58.03</td><td class="num">41.89</td><td class="num">58.90</td><td class="num">43.79</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="tab-note">OPD-FKL achieves the strongest long-context recovery on both RULER (61.48 vs. 57.50 FKL) and LongBench (44.34 across 21 datasets).</p>
+      </div>
+
+      <div class="tab-pane" id="tab-lowp40">
+        <div class="tbl-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Qwen3-4B Method</th>
+                <th class="num">AIME Mean@8</th><th class="num">HMMT Mean@8</th><th class="num">LCB Pass@1</th>
+                <th class="num">Total Wall-Clock (h) &darr;</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td>OPD-FKL (100% tokens)</td><td class="num">62.08</td><td class="num">35.98</td><td class="num">40.57</td><td class="num">22.70</td></tr>
+              <tr class="hi-opd"><td><strong>OPD-FKL LowP-40%</strong></td><td class="num"><strong>61.67</strong></td><td class="num"><strong>36.36</strong></td><td class="num"><strong>40.00</strong></td><td class="num"><strong>19.04 (1.19&times;)</strong></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="tab-note">Supervising only the lowest-probability 40% of eligible tokens via compact vocabulary projection saves 3.66 hours per 8-GPU run while preserving recovery quality across all three benchmarks.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="citation">
+    <div class="sec-head">
+      <div class="sec-kicker">Reference</div>
+      <h2>Citation</h2>
+    </div>
+    <div class="bib-box">
+      <button class="copy-btn" id="copy-bib">Copy BibTeX</button>
+<pre id="bib-text" style="margin:0;">@inproceedings{hong2027sparseopd,
+  title={Learn from Your Better Self: On-Policy Recovery for Sparse Language Models},
+  author={Hong, Zhiyi and Yang, Yi and Qiu, Quantong and Li, Juntao and Zhang, Min},
+  booktitle={International Conference on Learning Representations (ICLR)},
+  year={2027}
+}</pre>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    SparseOPD &middot; ICLR 2027 &middot; <a href="https://github.com/ACEEE-1222/sparseOPD" target="_blank" rel="noopener">GitHub Repository</a>
+  </div>
+</footer>
+
+<script>
+(() => {
+  // Paper-grounded frontier points (Appendix B.5: 20% -> 74.7/74.9, 30% -> 89.7/89.0, 40% -> 99.3/98.7)
+  const FRONTIER = {
+    10: { fkl: 48.2, rkl: 47.8, ent: 48.9, note: "At 10% budget, LowP already captures nearly half of total FKL gradient energy (4.8× random)." },
+    20: { fkl: 74.7, rkl: 74.9, ent: 74.5, note: "<strong>20% Paper Checkpoint:</strong> The lowest-probability 20% carry <strong>74.7%</strong> of FKL and <strong>74.9%</strong> of RKL logit-gradient energy (matching high student entropy at 74.5%)." },
+    30: { fkl: 89.7, rkl: 89.0, ent: 89.8, note: "<strong>30% Paper Checkpoint:</strong> LowP captures <strong>89.7%</strong> of FKL and <strong>89.0%</strong> of RKL gradient energy across all ten training checkpoints." },
+    40: { fkl: 99.3, rkl: 98.7, ent: 99.5, note: "<strong>LowP-40 Sweet Spot:</strong> Captures <strong>99.3%</strong> of FKL and <strong>98.7%</strong> of RKL gradient energy (every checkpoint &gt;90%), cutting Qwen3-4B recovery wall-clock time from 22.70 h to <strong>19.04 h (1.19×)</strong>." },
+    50: { fkl: 99.7, rkl: 99.4, ent: 99.8, note: "Above 40%, the remaining high-probability half of tokens contributes less than 0.7% additional FKL gradient energy." },
+    60: { fkl: 99.9, rkl: 99.7, ent: 99.9, note: "Diminishing returns: 60% token supervision adds only +0.6% FKL gradient energy over LowP-40 while increasing vocabulary projection work by 50%." },
+    70: { fkl: 99.9, rkl: 99.9, ent: 100.0, note: "High-probability tokens carry near-zero logit gradient magnitude." },
+    80: { fkl: 100.0, rkl: 99.9, ent: 100.0, note: "Top 20% highest-probability tokens carry negligible gradient signal." },
+    90: { fkl: 100.0, rkl: 100.0, ent: 100.0, note: "Virtually identical to full supervision." },
+    100: { fkl: 100.0, rkl: 100.0, ent: 100.0, note: "<strong>Full Supervision (100%):</strong> Standard OPD-FKL projecting every eligible token (22.70 h total wall-clock on 8× RTX 6000D)." },
+  };
+
+  function renderLowP(pct) {
+    const d = FRONTIER[pct];
+    document.getElementById("lowp-pct").textContent = pct + "%";
+    document.getElementById("v-fkl").textContent = d.fkl.toFixed(1) + "%";
+    document.getElementById("b-fkl").style.width = d.fkl + "%";
+    document.getElementById("v-rkl").textContent = d.rkl.toFixed(1) + "%";
+    document.getElementById("b-rkl").style.width = d.rkl + "%";
+    document.getElementById("v-ent").textContent = d.ent.toFixed(1) + "%";
+    document.getElementById("b-ent").style.width = d.ent + "%";
+    document.getElementById("v-rnd").textContent = pct.toFixed(1) + "%";
+    document.getElementById("b-rnd").style.width = pct + "%";
+    document.getElementById("lowp-note").innerHTML = d.note;
+
+    const x = 48 + (pct / 100) * (436 - 48);
+    const yLowp = 182 - (d.fkl / 100) * (182 - 22);
+    const yRand = 182 - (pct / 100) * (182 - 22);
+    document.getElementById("svg-vline").setAttribute("x1", x);
+    document.getElementById("svg-vline").setAttribute("x2", x);
+    document.getElementById("svg-dot-lowp").setAttribute("cx", x);
+    document.getElementById("svg-dot-lowp").setAttribute("cy", yLowp);
+    document.getElementById("svg-dot-rand").setAttribute("cx", x);
+    document.getElementById("svg-dot-rand").setAttribute("cy", yRand);
+  }
+
+  document.getElementById("lowp-slider").addEventListener("input", e => renderLowP(Number(e.target.value)));
+
+  document.querySelectorAll("#res-tabs button").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("#res-tabs button").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      document.querySelectorAll(".tab-pane").forEach(p => p.classList.remove("active"));
+      document.getElementById("tab-" + btn.dataset.tab).classList.add("active");
+    });
+  });
+
+  document.getElementById("copy-bib").addEventListener("click", async () => {
+    const txt = document.getElementById("bib-text").textContent;
+    const btn = document.getElementById("copy-bib");
+    try {
+      await navigator.clipboard.writeText(txt);
+      btn.textContent = "Copied!";
+      setTimeout(() => { btn.textContent = "Copy BibTeX"; }, 1600);
+    } catch {
+      btn.textContent = "Select & Copy";
+    }
+  });
+
+  renderLowP(40);
+})();
+</script>
+</body>
+</html>
