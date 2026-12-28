@@ -79,7 +79,7 @@ pip install -e '.[qwen,data,test]'       # Qwen3-4B / Qwen3-14B (Transformers 4.
 python -m pytest
 ```
 
-> **Backend & Scope Notes:** Default configs use `dense_backend=sdpa`, `prefill_backend=flex_attention`, and `decode_backend=reference` for portable accuracy reproduction without custom CUDA builds (set `dense_backend=flash_attention_2` or install `Block-Sparse-Attention` with `prefill_backend=block_sparse` for custom kernels; paper Figure 3 throughput timings use a standalone page-native ragged decode kernel). For long-context non-thinking RULER / LongBench evaluation, run the official benchmark harnesses with `enable_thinking=False`.
+> **Backend & Scope Notes:** Default configs use `dense_backend=sdpa`, `prefill_backend=flex_attention`, and `decode_backend=reference` for portable accuracy reproduction without custom CUDA builds (set `dense_backend=flash_attention_2` or install `Block-Sparse-Attention` with `prefill_backend=block_sparse` for custom kernels; paper Figure 4 throughput timings use a standalone page-native ragged decode kernel). For long-context non-thinking RULER / LongBench evaluation, run the official benchmark harnesses with `enable_thinking=False`.
 
 ### 2. Run SparseOPD / LowP-40 Training
 

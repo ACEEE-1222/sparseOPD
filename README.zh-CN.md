@@ -79,7 +79,7 @@ pip install -e '.[qwen,data,test]'       # Qwen3-4B / Qwen3-14B（Transformers 4
 python -m pytest
 ```
 
-> **后端与范围说明：** 默认配置采用 `dense_backend=sdpa`、`prefill_backend=flex_attention` 与 `decode_backend=reference` 以便零编译直接复现精度（如需原生内核可改为 `dense_backend=flash_attention_2` 或安装 `Block-Sparse-Attention` 并将 prefill 设为 `block_sparse`；论文图 3 吞吐测试使用独立 page-native ragged decode 推理核）。RULER 与 LongBench 长文本评测使用官方 non-thinking 评测脚手架（`enable_thinking=False`）。
+> **后端与范围说明：** 默认配置采用 `dense_backend=sdpa`、`prefill_backend=flex_attention` 与 `decode_backend=reference` 以便零编译直接复现精度（如需原生内核可改为 `dense_backend=flash_attention_2` 或安装 `Block-Sparse-Attention` 并将 prefill 设为 `block_sparse`；论文图 4 吞吐测试使用独立 page-native ragged decode 推理核）。RULER 与 LongBench 长文本评测使用官方 non-thinking 评测脚手架（`enable_thinking=False`）。
 
 ### 2. 启动 SparseOPD / LowP-40 训练
 
