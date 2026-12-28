@@ -416,32 +416,32 @@
             <line x1="48" y1="142" x2="436" y2="142" />
             <line x1="48" y1="182" x2="436" y2="182" />
           </g>
-          <!-- Random diagonal -->
-          <line x1="48" y1="182" x2="436" y2="22" stroke="#94a3b8" stroke-dasharray="4 4" stroke-width="1.6" />
-          <text x="278" y="114" font-size="10.5" fill="#64748b" transform="rotate(-22 278 114)">Random selection</text>
+          <!-- Random expectation (10% to 50%) -->
+          <line x1="48" y1="166" x2="436" y2="102" stroke="#94a3b8" stroke-dasharray="4 4" stroke-width="1.6" />
+          <text x="262" y="148" font-size="10.5" fill="#64748b" transform="rotate(-9 262 148)">Random expectation</text>
 
-          <!-- LowP FKL curve -->
-          <path d="M48,182 C75,115 100,82 126,62.5 C144,50 154,44 164,38.5 C182,29 194,24.5 203,23.1 C250,22.2 330,22 436,22"
-                fill="none" stroke="#d55e00" stroke-width="3" stroke-linecap="round" />
-          <!-- High Student Entropy curve -->
-          <path d="M48,182 C76,113 102,80 126,62.8 C145,49.5 155,43.5 164,38.3 C182,28.8 194,24.3 203,22.8 C250,22.1 330,22 436,22"
-                fill="none" stroke="#0072b2" stroke-width="2" stroke-dasharray="5 3" stroke-linecap="round" />
+          <!-- LowP FKL curve (exact Figure 17 points: 10%..50%) -->
+          <polyline points="48,115.9 145,62.5 242,38.5 339,23.1 436,22.3"
+                fill="none" stroke="#d55e00" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+          <!-- High Student Entropy FKL curve (exact Figure 17 points: 10%..50%) -->
+          <polyline points="48,116.1 145,62.8 242,38.3 339,22.8 436,22.2"
+                fill="none" stroke="#0072b2" stroke-width="2" stroke-dasharray="5 3" stroke-linecap="round" stroke-linejoin="round" />
 
           <!-- Dynamic vertical marker -->
-          <line id="svg-vline" x1="203" y1="20" x2="203" y2="184" stroke="#d55e00" stroke-dasharray="3 3" stroke-width="1.5" />
-          <circle id="svg-dot-lowp" cx="203" cy="23.1" r="5" fill="#d55e00" stroke="#ffffff" stroke-width="2" />
-          <circle id="svg-dot-rand" cx="203" cy="118" r="4" fill="#64748b" stroke="#ffffff" stroke-width="1.5" />
+          <line id="svg-vline" x1="339" y1="20" x2="339" y2="184" stroke="#d55e00" stroke-dasharray="3 3" stroke-width="1.5" />
+          <circle id="svg-dot-lowp" cx="339" cy="23.1" r="5" fill="#d55e00" stroke="#ffffff" stroke-width="2" />
+          <circle id="svg-dot-rand" cx="339" cy="118" r="4" fill="#64748b" stroke="#ffffff" stroke-width="1.5" />
 
           <!-- Axes -->
           <line x1="48" y1="182" x2="436" y2="182" stroke="#94a3b8" stroke-width="1.2" />
           <text x="16" y="26" font-size="10.5" fill="#64748b">100%</text>
           <text x="22" y="106" font-size="10.5" fill="#64748b">50%</text>
           <text x="28" y="186" font-size="10.5" fill="#64748b">0%</text>
-          <text x="44" y="200" font-size="10.5" fill="#64748b">0%</text>
-          <text x="118" y="200" font-size="10.5" fill="#64748b">20%</text>
-          <text x="195" y="200" font-size="10.5" fill="#64748b">40%</text>
-          <text x="273" y="200" font-size="10.5" fill="#64748b">60%</text>
-          <text x="420" y="200" font-size="10.5" fill="#64748b">100%</text>
+          <text x="38" y="200" font-size="10.5" fill="#64748b">10%</text>
+          <text x="135" y="200" font-size="10.5" fill="#64748b">20%</text>
+          <text x="232" y="200" font-size="10.5" fill="#64748b">30%</text>
+          <text x="329" y="200" font-size="10.5" fill="#64748b">40%</text>
+          <text x="424" y="200" font-size="10.5" fill="#64748b">50%</text>
           <text x="166" y="220" font-size="11" font-weight="600" fill="#475569">Supervised token ratio (%)</text>
         </svg>
       </div>
@@ -452,7 +452,7 @@
 
         <div class="slider-row">
           <span style="font-size:0.8rem;font-weight:600;color:var(--muted);">Budget:</span>
-          <input type="range" id="lowp-slider" min="10" max="100" step="10" value="40" />
+          <input type="range" id="lowp-slider" min="10" max="50" step="10" value="40" />
           <span class="slider-pill" id="lowp-pct">40%</span>
         </div>
 
@@ -634,18 +634,13 @@
 
 <script>
 (() => {
-  // Paper-grounded frontier points (Appendix B.5: 20% -> 74.7/74.9, 30% -> 89.7/89.0, 40% -> 99.3/98.7)
+  // Exact paper Figure 17 frontier points (10%--50%, Appendix B.8)
   const FRONTIER = {
-    10: { fkl: 48.2, rkl: 47.8, ent: 48.9, note: "At 10% budget, LowP already captures nearly half of total FKL gradient energy (4.8× random)." },
-    20: { fkl: 74.7, rkl: 74.9, ent: 74.5, note: "<strong>20% Paper Checkpoint:</strong> The lowest-probability 20% carry <strong>74.7%</strong> of FKL and <strong>74.9%</strong> of RKL logit-gradient energy (matching high student entropy at 74.5%)." },
-    30: { fkl: 89.7, rkl: 89.0, ent: 89.8, note: "<strong>30% Paper Checkpoint:</strong> LowP captures <strong>89.7%</strong> of FKL and <strong>89.0%</strong> of RKL gradient energy across all ten training checkpoints." },
+    10: { fkl: 41.3, rkl: 39.9, ent: 41.2, note: "<strong>10% Figure 17 Point:</strong> LowP already captures <strong>41.3%</strong> of FKL and <strong>39.9%</strong> of RKL logit-gradient energy (4.1× random expectation)." },
+    20: { fkl: 74.7, rkl: 74.9, ent: 74.5, note: "<strong>20% Figure 17 Point:</strong> The lowest-probability 20% carry <strong>74.7%</strong> of FKL and <strong>74.9%</strong> of RKL logit-gradient energy (matching high student entropy at 74.5%)." },
+    30: { fkl: 89.7, rkl: 89.0, ent: 89.8, note: "<strong>30% Figure 17 Point:</strong> LowP captures <strong>89.7%</strong> of FKL and <strong>89.0%</strong> of RKL gradient energy across all ten training checkpoints." },
     40: { fkl: 99.3, rkl: 98.7, ent: 99.5, note: "<strong>LowP-40 Sweet Spot:</strong> Captures <strong>99.3%</strong> of FKL and <strong>98.7%</strong> of RKL gradient energy (every checkpoint &gt;90%), cutting Qwen3-4B recovery wall-clock time from 22.70 h to <strong>19.04 h (1.19×)</strong>." },
-    50: { fkl: 99.7, rkl: 99.4, ent: 99.8, note: "Above 40%, the remaining high-probability half of tokens contributes less than 0.7% additional FKL gradient energy." },
-    60: { fkl: 99.9, rkl: 99.7, ent: 99.9, note: "Diminishing returns: 60% token supervision adds only +0.6% FKL gradient energy over LowP-40 while increasing vocabulary projection work by 50%." },
-    70: { fkl: 99.9, rkl: 99.9, ent: 100.0, note: "High-probability tokens carry near-zero logit gradient magnitude." },
-    80: { fkl: 100.0, rkl: 99.9, ent: 100.0, note: "Top 20% highest-probability tokens carry negligible gradient signal." },
-    90: { fkl: 100.0, rkl: 100.0, ent: 100.0, note: "Virtually identical to full supervision." },
-    100: { fkl: 100.0, rkl: 100.0, ent: 100.0, note: "<strong>Full Supervision (100%):</strong> Standard OPD-FKL projecting every eligible token (22.70 h total wall-clock on 8× RTX 6000D)." },
+    50: { fkl: 99.8, rkl: 99.6, ent: 99.9, note: "<strong>50% Figure 17 Point:</strong> Supervising half of tokens adds only +0.5% FKL gradient energy over LowP-40 (99.8% vs. 99.3%), showing near-complete saturation above 40%." },
   };
 
   function renderLowP(pct) {
@@ -661,7 +656,7 @@
     document.getElementById("b-rnd").style.width = pct + "%";
     document.getElementById("lowp-note").innerHTML = d.note;
 
-    const x = 48 + (pct / 100) * (436 - 48);
+    const x = 48 + ((pct - 10) / 40) * (436 - 48);
     const yLowp = 182 - (d.fkl / 100) * (182 - 22);
     const yRand = 182 - (pct / 100) * (182 - 22);
     document.getElementById("svg-vline").setAttribute("x1", x);
