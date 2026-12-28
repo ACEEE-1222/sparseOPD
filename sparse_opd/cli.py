@@ -27,7 +27,7 @@ def parser():
         sub.add_argument("--model", required=True)
         sub.add_argument("--data", required=True)
         sub.add_argument("--output", required=True)
-        sub.add_argument("--method", choices=["ce", "fkl", "opd_ce", "opd_fkl", "opd_rkl"])
+        sub.add_argument("--method", choices=["ce", "fkl", "opd_ce", "opd_fkl", "opd_rkl", "lowp40"])
         if name in {"collect", "evaluate", "run"}:
             sub.add_argument("--tokenizer", required=True)
         if name in {"train", "run"}:

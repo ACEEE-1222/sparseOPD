@@ -16,7 +16,7 @@ from sparse_opd.models.loading import load_model, text_backbone, save_model
 from .losses import chunked_distillation_loss
 from .selection import selected_positions
 
-METHODS = {"ce", "fkl", "opd_ce", "opd_fkl", "opd_rkl"}
+METHODS = {"ce", "fkl", "opd_ce", "opd_fkl", "opd_rkl", "lowp40"}
 
 
 def setup():
@@ -60,6 +60,7 @@ class Distiller(nn.Module):
             self.student.lm_head, labels, ce_weight=float(ce), kl_weight=float(not ce),
             top_k=self.settings["top_k"], temperature=self.settings["temperature"],
             logit_chunk_size=self.settings["logit_chunk_size"], checkpoint_chunks=True,
+            compact_selected_tokens=self.method == "lowp40",
             kl_direction="reverse" if self.method == "opd_rkl" else "forward",
         )
         return output.loss, output.token_count
@@ -69,7 +70,8 @@ def batch_tensors(row, method, device):
     prompt, response = row["prompt_ids"], row["response_ids"]
     ids = torch.tensor([prompt + response], dtype=torch.long, device=device)
     labels = torch.full_like(ids, -100)
-    positions = selected_positions(row, mask_repetition=method.startswith("opd_"))
+    positions = selected_positions(row, 0.4 if method == "lowp40" else 1.0,
+                                   mask_repetition=method.startswith("opd_") or method == "lowp40")
     if positions:
         selected = torch.tensor(positions, device=device) + len(prompt)
         labels[0, selected] = ids[0, selected]

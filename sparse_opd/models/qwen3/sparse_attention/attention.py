@@ -150,14 +150,14 @@ class SparseQwen3Attention(nn.Module):
         if (
             past_key_values is not None
             and self.sparse_config.cache_key_block_summaries
-            and self.sparse_config.topk_global_blocks > 0
+            and (self.sparse_config.mode == "block_topp" or self.sparse_config.topk_global_blocks > 0)
         ):
             routing_cache = get_sparse_dynamic_cache(past_key_values)
             normalized_key_summaries = routing_cache.normalized_key_summaries(
                 self.layer_idx,
                 key_states,
                 self.sparse_config.block_size,
-                include_partial=self.sparse_config.local_blocks == 0,
+                include_partial=self.sparse_config.mode == "block_topp" or self.sparse_config.local_blocks == 0,
             )
 
         query_positions = self._positions(

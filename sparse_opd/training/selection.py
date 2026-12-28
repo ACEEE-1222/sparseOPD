@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from typing import Any, Sequence
 
 def detect_exact_periodic_loop(
@@ -59,9 +60,16 @@ def detect_exact_periodic_loop(
     return best
 
 
-def selected_positions(row, mask_repetition=True):
-    """Return eligible response positions after optional repetition masking."""
+def selected_positions(row, fraction=1.0, mask_repetition=True):
+    """Return eligible response positions after optional repetition masking and LowP selection."""
     tokens = row["response_ids"]
     evidence = detect_exact_periodic_loop(tokens) if mask_repetition else None
     eligible = int(evidence["repetition_onset"]) if evidence else len(tokens)
-    return list(range(eligible))
+    positions = list(range(eligible))
+    if fraction < 1 and positions:
+        logprobs = row["old_model_logprobs"]
+        if len(logprobs) != len(tokens) or not all(math.isfinite(x) for x in logprobs):
+            raise ValueError("LowP selection needs one finite unwarped log-probability per token")
+        count = max(1, math.ceil(fraction * eligible))
+        positions = sorted(sorted(positions, key=lambda i: (logprobs[i], i))[:count])
+    return positions

@@ -1,80 +1,93 @@
-# SparseOPD
+<div align="center">
 
-[English](README.md) · [论文](https://github.com/ACEEE-1222/sparseOPD-paper)
+<h1>[ICLR 2027] SparseOPD</h1>
 
-**Learn from Your Better Self: On-Policy Recovery for Sparse Language Models**
+<p><strong>Learn from Your Better Self: On-Policy Recovery for Sparse Language Models</strong></p>
 
-SparseOPD 用于恢复语言模型转换为稀疏注意力后的推理和代码生成能力。当前稀疏学生生成轨迹，冻结的稠密教师在相同前缀上提供下一 token 的分布监督。学生每训练 20 步重新生成轨迹，让训练状态随模型更新。
+<!-- arXiv 挂网后将 #citation 替换为真实 arXiv 链接 -->
+[![Paper](https://img.shields.io/badge/Paper-arXiv-b31b1b.svg)](#引用)
+[![Project Page](https://img.shields.io/badge/Project-Page-1f6feb.svg)](https://aceee-1222.github.io/sparseOPD/)
 
-![稠密状态蒸馏与 SparseOPD](docs/assets/method.png)
+<p>
+  <a href="README.md">English</a> | <strong>中文</strong>
+  &nbsp;&bull;&nbsp;
+  <a href="#最新动态">动态</a> &bull;
+  <a href="#方法概述">概述</a> &bull;
+  <a href="#核心实验结果">结果</a> &bull;
+  <a href="#快速开始">快速开始</a> &bull;
+  <a href="#基准评测">评测</a> &bull;
+  <a href="#引用">引用</a>
+</p>
 
-代码支持 Qwen3-4B、Qwen3-14B 和 Ministral-3-14B-Reasoning-2512，覆盖主实验及 OPD-CE 变体。
+<img src="docs/assets/method.png" alt="稠密状态蒸馏与 SparseOPD" width="96%" />
+
+</div>
+
+---
+
+## 最新动态
+
+- **[2026.12]** **SparseOPD** 已被 **ICLR 2027** 录用！
+- **[2026.12]** 公开代码仓已补齐 **LowP-40** 选择性在策略蒸馏（`--method lowp40`）、**Block-Top-p** 动态路由（`mode="block_topp"`）与交互式 Project Page。
+
+## 方法概述
+
+将稠密大语言模型转换为稀疏注意力虽能显著降低推理开销，却会诱发**稀疏推理漂移（sparse reasoning drift）**：解码早期产生的微小偏差会通过自回归前缀不断放大，导致推理出错或生成冗长直至触及长度上限。**SparseOPD** 将原始冻结的稠密模型作为特权教师，直接在演化中的稀疏学生生成的轨迹上提供下一 token 分布监督，每训练 20 步刷新一次学生轨迹。
+
+- **双信号互补：** 稠密分布匹配（Top-64 并集 + 单尾部事件的前向 / 反向 KL）保留了硬标签丢失的备选分支，而在策略稀疏采样则覆盖了固定稠密轨迹无法触及的漂移后状态。
+- **LowP-40 选择性监督：** 最低概率 40% 的生成位置承载了 **99.3%** 的 FKL logit 梯度能量。`lowp40` 按 rollout 阶段记录的未变换学生对数概率排序，仅在词表投影前提取选中位置隐状态，实现端到端训练 **1.19×** 加速且保持恢复效果。
+- **统一块稀疏路由：** 支持固定预算 `block_topk`（1 sink + 16 local + 15 global，128-token 块）与动态预算 `block_topp`（$p=0.8, \tau=0.1$），覆盖 Qwen3-4B、Qwen3-14B 与 Ministral-3-14B。
 
 | 方法 | 轨迹来源 | 监督信号 |
-|---|---|---|
+| :--- | :--- | :--- |
 | `ce` | 固定稠密教师轨迹 | 采样得到的目标 token |
-| `fkl` | 固定稠密教师轨迹 | Forward KL |
+| `fkl` | 固定稠密教师轨迹 | Top-64 并集尾部 Forward KL |
 | `opd_ce` | 当前稀疏学生 | 稠密教师 argmax |
-| `opd_fkl` | 当前稀疏学生 | Forward KL |
-| `opd_rkl` | 当前稀疏学生 | Token-level reverse KL |
+| `opd_fkl` | 当前稀疏学生 | Top-64 并集尾部 Forward KL |
+| `opd_rkl` | 当前稀疏学生 | Top-64 并集尾部 Reverse KL |
+| `lowp40` | 当前稀疏学生 | 最低概率 40% 合格 token 上的 Forward KL（紧凑投影） |
 
-KL 在教师与学生各自 top-64 token 的并集及一个尾部概率事件上计算。
+## 核心实验结果
 
-## 安装
+| 模型 | 方法 | AIME 2026 Mean@8 / Pass@8 | HMMT Feb. 2026 Mean@8 / Pass@8 | LiveCodeBench v6 Pass@1 (Hit-cap $\downarrow$) |
+| :--- | :--- | :---: | :---: | :---: |
+| **Qwen3-4B** | Dense Ref. / Sparse Ref. | 63.75 / 76.67 &rarr; 44.17 / 70.00 | 42.05 / 60.61 &rarr; 27.27 / 30.30 | 46.86 (5.14%) &rarr; 33.14 (17.14%) |
+| | FKL（固定稠密轨迹） | 60.42 / 80.00 | 35.23 / 48.48 | 41.14 (16.00%) |
+| | **OPD-FKL / LowP-40** | 62.08 / 83.33 &nbsp;·&nbsp; 61.67（训练 `1.19×`） | 35.98 / **54.55** &nbsp;·&nbsp; 36.36 | 40.57 (**5.71%**) &nbsp;·&nbsp; 40.00 |
+| | **OPD-RKL** | **63.33 / 86.67** | **36.74 / 54.55** | **43.43** (9.14%) |
+| **Qwen3-14B** | Dense Ref. / Sparse Ref. | 71.67 / 86.67 &rarr; 63.75 / 90.00 | 47.73 / 69.70 &rarr; 36.74 / 63.64 | 57.71 (0.57%) &rarr; 40.00 (41.71%) |
+| | FKL（固定稠密轨迹） | 70.42 / 86.67 | 40.91 / 57.58 | 44.00 (18.29%) |
+| | **OPD-FKL / OPD-RKL** | 72.08 / **93.33** &nbsp;·&nbsp; **73.75** / 86.67 | 43.56 / **66.67** &nbsp;·&nbsp; **46.59 / 66.67** | 46.86 (17.14%) &nbsp;·&nbsp; **49.14 (14.29%)** |
+| **Ministral-3-14B** | Dense Ref. / Sparse Ref. | 72.08 / 90.00 &rarr; 51.25 / 86.67 | 53.03 / 81.82 &rarr; 37.12 / 72.73 | 52.57 (6.29%) &rarr; 52.00 (18.86%) |
+| | FKL（固定稠密轨迹） | 57.50 / 86.67 | 40.15 / 66.67 | 50.86 (15.43%) |
+| | **OPD-FKL / OPD-RKL** | 62.08 / **90.00** &nbsp;·&nbsp; **65.00 / 90.00** | **50.38** / 66.67 &nbsp;·&nbsp; 45.08 / **72.73** | 54.29 (**13.71%**) &nbsp;·&nbsp; **57.14 (13.71%)** |
 
-使用 Python 3.12，并安装与显卡匹配的 CUDA 版 PyTorch。
+在 Qwen3-4B HMMT 上，OPD-FKL 相对稠密推理保留了 **1.73×** 的端到端请求级加速，同时将触顶率从 45.83% 降至 25.38%。
+
+## 快速开始
+
+### 1. 安装与单元测试
+
+使用 Python 3.12 及与显卡匹配的 CUDA 版 PyTorch（`torch>=2.7`）：
 
 ```bash
 git clone https://github.com/ACEEE-1222/sparseOPD.git
 cd sparseOPD
-python -m venv .venv
-source .venv/bin/activate
+python -m venv .venv && source .venv/bin/activate
 pip install torch
-pip install -e '.[qwen,data,test]'
+pip install -e '.[qwen,data,test]'       # Qwen3-4B / Qwen3-14B（Transformers 4.57.6）
+# pip install -e '.[ministral,data,test]' # Ministral-3-14B 独立环境（Transformers 5.5.4 + mistral-common 1.11.6）
+python -m pytest
 ```
 
-Ministral 使用独立环境，安装命令为 `pip install -e '.[ministral,data,test]'`。Qwen 对应 Transformers 4.57.6；Ministral 对应 Transformers 5.5.4、mistral-common 1.11.6，并使用原生 Tekken 分词器和聊天编码。
+> **后端与范围说明：** 默认配置采用 `dense_backend=sdpa`、`prefill_backend=flex_attention` 与 `decode_backend=reference` 以便零编译直接复现精度（如需原生内核可改为 `dense_backend=flash_attention_2` 或安装 `Block-Sparse-Attention` 并将 prefill 设为 `block_sparse`；论文图 3 吞吐测试使用独立 page-native ragged decode 推理核）。RULER 与 LongBench 长文本评测使用官方 non-thinking 评测脚手架（`enable_thinking=False`）。
 
-CUDA prefill 使用 PyTorch FlexAttention 执行紧凑 block 路由。安装 `Block-Sparse-Attention` 并将 `attention.prefill_backend` 设为 `block_sparse` 可使用原 CUDA 内核。缓存 decode 使用相同的 block 选择规则和 PyTorch 注意力实现。小型 CPU 示例可将 `attention.prefill_backend` 与 `attention.decode_backend` 均设为 `reference`。CUDA 训练使用 BF16 计算、FP32 可训练主权重、梯度检查点及多卡 FSDP。
+### 2. 启动 SparseOPD / LowP-40 训练
 
-## 数据准备
-
-输入采用 JSONL。每行包含聊天提示和稠密教师的回答，或对应 token IDs：
-
-```json
-{"id":"problem-1","source":"reasoning","messages":[{"role":"user","content":"Solve ..."}],"response":"..."}
-```
-
-编码后的字段为 `prompt_ids`、`response_ids`。为不同模型准备数据时，保留完整的提示消息及 system message。
-
-训练池包含 1,404 条推理轨迹、420 条长上下文 replay 轨迹、1,376 条代码轨迹，目标 response-token 比例为 40% / 25% / 35%。按论文的数据选择准备三个来源池：
-
-- 推理：OpenMathReasoning、AIME 2024–2025、HMMT 2024–2025。
-- Replay：RULER 风格的合成提示，以及 HotpotQA、2WikiMultiHopQA、Qasper 的训练划分，总序列长度为 8K–40K。
-- 代码：800 道 LiveCodeBench v1–v5 训练题上，稠密教师生成的正确、自然结束的解答。v5 增量中最新的 80 道题用于开发，v6 增量用于最终测试。
-
-准备脚本读取整理后的来源池，生成共享的按长度组织的访问顺序，并输出实际 token 比例。代码轨迹需包含官方执行评分产生的 `correct: true`、`hit_cap: false`。
+配置文件为 `configs/qwen3_4b.json`、`configs/qwen3_14b.json` 与 `configs/ministral3_14b.json`（200 步、每 20 步刷新、全局 batch size 16、AdamW `lr=1e-5`、cosine decay）：
 
 ```bash
-python scripts/prepare_training_data.py \
-  --reasoning data/reasoning.jsonl --replay data/replay.jsonl --code data/code.jsonl \
-  --tokenizer /path/to/model --family qwen3 --output data/prepared
-```
-
-已有顺序确定的提示或轨迹文件，可直接编码：
-
-```bash
-sparse-opd prepare --input data/input.jsonl --output data/tokenized.jsonl \
-  --tokenizer /path/to/model --family qwen3
-```
-
-## 训练
-
-三个配置文件为 `configs/qwen3_4b.json`、`configs/qwen3_14b.json`、`configs/ministral3_14b.json`。所有方法统一使用学习率 **`1e-5`**、200 个优化步、全局 batch size 16、AdamW 和 cosine decay。稀疏配置为 128-token block，保留 1 个 sink、16 个 recent、15 个 global blocks。
-
-`--model` 指向共享初始 checkpoint，`--teacher` 指向冻结的稠密教师。Dense Ref. 与 Sparse Ref. 使用同一个 checkpoint，通过评估命令的 `--dense` 参数选择稠密执行。各恢复方法从同一初始化开始，在稀疏注意力下训练。
-
-```bash
+# 在策略恢复（--method 支持 opd_fkl / opd_rkl / opd_ce / lowp40）
 bash scripts/train.sh \
   --config configs/qwen3_4b.json --method opd_fkl \
   --model /path/to/initial-model --teacher /path/to/dense-teacher \
@@ -82,34 +95,36 @@ bash scripts/train.sh \
   --output runs/qwen3-4b-opd-fkl --gpus 8
 ```
 
-切换 `--method opd_rkl`、`opd_ce` 即可运行其他 on-policy 方法。每轮从当前 checkpoint 生成 320 次提示访问，在训练中计算稠密教师监督并更新 20 步，共十轮。每种方法的轨迹写入各自输出目录。
+如需启用动态 `Block-Top-p` 路由，在配置 `attention` 段设置 `"mode": "block_topp"`、`"attention_top_p": 0.8`、`"attention_top_p_temperature": 0.1`。
 
-固定轨迹 CE/FKL 使用 `data/prepared/fixed.jsonl`，方法分别为 `--method ce`、`--method fkl`。每个方法指定独立输出目录。单卡使用 `--gpus 1`，多卡使用 FSDP。
+<details>
+<summary><strong>数据准备、固定轨迹 CE/FKL 与断点恢复命令</strong></summary>
 
-保存后的模型位于 `checkpoint-NNNNNN/model`，优化器及调度器状态位于 `training.pt`。on-policy 训练从已完成轮次继续时，在原命令上添加 `--start-round N`。直接继续固定数据训练：
+按论文配比构建 3,200 条共享训练池（1,404 推理 / 420 长文本 replay / 1,376 代码，目标 40% / 25% / 35% response token；on-policy 采样会自动写入 `old_model_logprobs` 供 `lowp40` 使用）：
 
 ```bash
-torchrun --standalone --nproc_per_node=8 -m sparse_opd train \
+python scripts/prepare_training_data.py \
+  --reasoning data/reasoning.jsonl --replay data/replay.jsonl --code data/code.jsonl \
+  --tokenizer /path/to/model --family qwen3 --output data/prepared
+```
+
+固定轨迹基线（`ce` / `fkl`）传入 `data/prepared/fixed.jsonl`：
+
+```bash
+bash scripts/train.sh \
   --config configs/qwen3_4b.json --method fkl \
   --model /path/to/initial-model --teacher /path/to/dense-teacher \
-  --data data/prepared/fixed.jsonl --output runs/fkl \
-  --start-step 20 --resume runs/fkl/checkpoint-000020
+  --tokenizer /path/to/tokenizer --data data/prepared/fixed.jsonl \
+  --output runs/qwen3-4b-fkl --gpus 8
 ```
 
-## 评估
+在策略训练可在已完成轮次边界加 `--start-round N` 续训；固定数据可直接加 `--start-step 20 --resume runs/fkl/checkpoint-000020`。
 
-AIME/HMMT 每题生成 8 个样本，LiveCodeBench 每题生成 1 个 greedy 解答。Qwen 输出上限为 32K，**Ministral 统一为 48K**。数学评估的采样参数为 temperature 0.6、top-p 0.95、top-k 20。
+</details>
 
-在评估环境中安装官方评估器：
+## 基准评测
 
-```bash
-git clone https://github.com/eth-sri/matharena.git external/matharena
-pip install -e external/matharena
-git clone https://github.com/LiveCodeBench/LiveCodeBench.git external/LiveCodeBench
-pip install -e external/LiveCodeBench
-```
-
-准备数据、生成回答并评分：
+支持 AIME 2026（30 题 × 8 采样）、HMMT Feb. 2026（33 题 × 8 采样）与 LiveCodeBench v6（175 题 × 1 greedy），输出上限 Qwen3 为 32K、Ministral-3 为 48K：
 
 ```bash
 python scripts/prepare_benchmarks.py --benchmark aime --output data/aime.jsonl
@@ -121,19 +136,19 @@ sparse-opd score --benchmark aime --input runs/eval/aime.jsonl --output runs/eva
   --competition-config external/matharena/configs/competitions/aime/aime_2026.yaml
 ```
 
-HMMT 使用 `hmmt` 和 `configs/competitions/hmmt/hmmt_feb_2026.yaml`。代码评估使用 `livecodebench`，数据为 175 道 v6 增量题。LiveCodeBench 官方测试器会执行生成的程序，使用独立评估环境运行。`score` 将逐样本分数及 Mean@8、Pass@8、Pass@1、hit-cap 汇总写入指定目录。
+评测 `Dense Ref.` 时给 `scripts/evaluate.sh` 传入 `--dense`。官方评分需安装 [MathArena](https://github.com/eth-sri/matharena) 与 [LiveCodeBench](https://github.com/LiveCodeBench/LiveCodeBench)。
 
-## 文件结构
+## 引用
 
-```text
-configs/               三个模型的运行配置
-scripts/               数据准备、训练和评估入口
-sparse_opd/models/     原生模型加载和稀疏注意力
-sparse_opd/training/   蒸馏损失、token 选择和优化
-sparse_opd/rollout/    学生生成
-sparse_opd/evaluation/ 官方评分适配和指标计算
-tests/                 损失、路由、选择规则和指标测试
-docs/assets/           方法示意图
+```bibtex
+@inproceedings{hong2027sparseopd,
+  title={Learn from Your Better Self: On-Policy Recovery for Sparse Language Models},
+  author={Hong, Zhiyi and Yang, Yi and Qiu, Quantong and Li, Juntao and Zhang, Min},
+  booktitle={International Conference on Learning Representations (ICLR)},
+  year={2027}
+}
 ```
 
-使用 `python -m pytest` 运行单元测试。生成的数据、checkpoint 和评分文件保存在用户指定目录。依赖项目见[第三方说明](THIRD_PARTY_NOTICES.md)。
+## 开源协议
+
+基于 [Apache 2.0 协议](LICENSE) 发布，第三方依赖归属见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

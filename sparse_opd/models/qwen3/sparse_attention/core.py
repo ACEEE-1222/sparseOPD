@@ -15,6 +15,8 @@ class SparseAttentionConfig:
     sink_blocks: int = 1
     local_blocks: int = 16
     topk_global_blocks: int = 15
+    attention_top_p: float = 0.8
+    attention_top_p_temperature: float = 0.1
     routing_granularity: str = "kv_group"
     scorer: str = "normalized_mean_qk"
     backend: str = "reference"
@@ -39,12 +41,16 @@ class SparseAttentionConfig:
         raise ValueError(f"Unknown attention phase: {phase}")
 
     def validate(self) -> None:
-        if self.mode != "block_topk":
+        if self.mode not in {"block_topk", "block_topp"}:
             raise ValueError(f"Unsupported sparse attention mode: {self.mode}")
         if self.block_size <= 0:
             raise ValueError("block_size must be positive")
         if min(self.sink_blocks, self.local_blocks, self.topk_global_blocks) < 0:
             raise ValueError("block budgets must be non-negative")
+        if not 0.0 < self.attention_top_p <= 1.0:
+            raise ValueError("attention_top_p must be in (0, 1]")
+        if self.attention_top_p_temperature <= 0.0:
+            raise ValueError("attention_top_p_temperature must be positive")
         if self.routing_granularity != "kv_group":
             raise ValueError("routing_granularity must be kv_group")
         if self.scorer != "normalized_mean_qk":
@@ -114,6 +120,45 @@ def normalized_key_block_summaries(key_states: torch.Tensor, block_size: int) ->
     if key_states.shape[-2] == 0:
         return key_states.new_empty((*key_states.shape[:2], 0, key_states.shape[-1]))
     return F.normalize(_block_means(key_states, block_size), dim=-1)
+
+
+def top_p_block_mask_from_scores(
+    scores: torch.Tensor,
+    valid_blocks: torch.Tensor,
+    *,
+    top_p: float,
+    temperature: float,
+) -> torch.Tensor:
+    """Select the minimal valid block set reaching proxy probability ``top_p``.
+
+    Sorting is stable, so equal scores prefer the lower block id from the
+    original ascending block order. Accumulation is always FP32.
+    """
+
+    if scores.shape != valid_blocks.shape:
+        raise ValueError("scores and valid_blocks must have identical shapes")
+    if not 0.0 < top_p <= 1.0:
+        raise ValueError("top_p must be in (0, 1]")
+    if temperature <= 0.0:
+        raise ValueError("temperature must be positive")
+    if not valid_blocks.any(dim=-1).all():
+        raise ValueError("every top-p row must contain at least one valid block")
+    if top_p == 1.0:
+        return valid_blocks.clone()
+
+    masked_scores = scores.masked_fill(~valid_blocks, -torch.inf)
+    probabilities = F.softmax(masked_scores.float() / temperature, dim=-1)
+    sorted_probabilities, sorted_ids = probabilities.sort(
+        dim=-1,
+        descending=True,
+        stable=True,
+    )
+    sorted_valid = valid_blocks.gather(-1, sorted_ids)
+    cumulative_before = sorted_probabilities.cumsum(dim=-1) - sorted_probabilities
+    take_sorted = (cumulative_before < top_p) & sorted_valid
+    selected = torch.zeros_like(valid_blocks)
+    selected.scatter_(dim=-1, index=sorted_ids, src=take_sorted)
+    return selected
 
 
 def _default_positions(seq_len: int, device: torch.device) -> torch.Tensor:
@@ -215,20 +260,31 @@ def build_block_routing_plan(
     query_block_ids = query_positions.index_select(0, query_anchor_indices).div(block_size, rounding_mode="floor")
     key_block_ids = torch.arange(num_key_blocks, device=device, dtype=torch.long)
 
-    local_start = (query_block_ids - config.local_blocks + 1).clamp_min(0)
-    local_end = (query_block_ids + 1).clamp_max(num_key_blocks)
     key_grid = key_block_ids.view(1, num_key_blocks)
-    sink_selected = key_grid < min(config.sink_blocks, num_key_blocks)
-    local_selected = (key_grid >= local_start.view(num_query_blocks, 1)) & (
-        key_grid < local_end.view(num_query_blocks, 1)
-    )
-    base_selected = sink_selected | local_selected
-    selected_blocks = base_selected.view(1, 1, num_query_blocks, num_key_blocks).expand(
-        batch, kv_heads, num_query_blocks, num_key_blocks
-    ).clone()
+    if config.mode == "block_topk":
+        local_start = (query_block_ids - config.local_blocks + 1).clamp_min(0)
+        local_end = (query_block_ids + 1).clamp_max(num_key_blocks)
+        sink_selected = key_grid < min(config.sink_blocks, num_key_blocks)
+        local_selected = (key_grid >= local_start.view(num_query_blocks, 1)) & (
+            key_grid < local_end.view(num_query_blocks, 1)
+        )
+        base_selected = sink_selected | local_selected
+        selected_blocks = base_selected.view(1, 1, num_query_blocks, num_key_blocks).expand(
+            batch, kv_heads, num_query_blocks, num_key_blocks
+        ).clone()
+    else:
+        local_start = None
+        selected_blocks = torch.zeros(
+            batch,
+            kv_heads,
+            num_query_blocks,
+            num_key_blocks,
+            dtype=torch.bool,
+            device=device,
+        )
 
-    topk = min(config.topk_global_blocks, num_key_blocks)
-    if topk > 0:
+    needs_scores = config.mode == "block_topp" or config.topk_global_blocks > 0
+    if needs_scores:
         query_anchors = query_states.index_select(2, query_anchor_indices)
         query_anchors = query_anchors.view(batch, kv_heads, group_size, num_query_blocks, dim).mean(dim=2)
         query_anchors = F.normalize(query_anchors, dim=-1)
@@ -237,14 +293,50 @@ def build_block_routing_plan(
             key_summaries = normalized_key_block_summaries(key_states, block_size)
         scores = torch.matmul(query_anchors, key_summaries.transpose(-1, -2))
 
-        global_candidates = (key_grid >= config.sink_blocks) & (
-            key_grid < local_start.view(num_query_blocks, 1)
-        )
-        scores = scores.masked_fill(~global_candidates.view(1, 1, num_query_blocks, num_key_blocks), -torch.inf)
-        top_values, top_indices = scores.topk(k=topk, dim=-1, sorted=False)
-        global_selected = torch.zeros_like(selected_blocks)
-        global_selected.scatter_(dim=-1, index=top_indices, src=top_values.isfinite())
-        selected_blocks |= global_selected
+        if config.mode == "block_topk":
+            assert local_start is not None
+            global_candidates = (key_grid >= config.sink_blocks) & (
+                key_grid < local_start.view(num_query_blocks, 1)
+            )
+            scores = scores.masked_fill(~global_candidates.view(1, 1, num_query_blocks, num_key_blocks), -torch.inf)
+            topk = min(config.topk_global_blocks, num_key_blocks)
+            if topk > 0:
+                top_values, top_indices = scores.topk(k=topk, dim=-1, sorted=False)
+                global_selected = torch.zeros_like(selected_blocks)
+                global_selected.scatter_(dim=-1, index=top_indices, src=top_values.isfinite())
+                selected_blocks |= global_selected
+        else:
+            causal_candidates = key_grid <= query_block_ids.view(num_query_blocks, 1)
+            causal_candidates = causal_candidates.view(
+                1, 1, num_query_blocks, num_key_blocks
+            ).expand(batch, kv_heads, -1, -1)
+
+            # Use the anchor token's key for the current block during prefill so
+            # routing stays strictly causal without leaking future block keys.
+            query_anchor_positions = query_positions.index_select(0, query_anchor_indices)
+            current_key_indices = torch.searchsorted(key_positions, query_anchor_positions)
+            safe_key_indices = current_key_indices.clamp_max(max(key_len - 1, 0))
+            current_keys = F.normalize(key_states.index_select(2, safe_key_indices), dim=-1)
+            current_scores = (query_anchors * current_keys).sum(dim=-1)
+            current_valid = current_key_indices < key_len
+            if key_len:
+                current_valid &= key_positions.index_select(0, safe_key_indices).eq(query_anchor_positions)
+            current_block_ids = query_block_ids.clamp(0, max(num_key_blocks - 1, 0))
+            current_score_indices = current_block_ids.view(1, 1, -1, 1).expand(batch, kv_heads, -1, -1)
+            existing_current_scores = scores.gather(-1, current_score_indices).squeeze(-1)
+            current_scores = torch.where(
+                current_valid.view(1, 1, -1),
+                current_scores,
+                existing_current_scores,
+            ).to(dtype=scores.dtype)
+            scores.scatter_(-1, current_score_indices, current_scores.unsqueeze(-1))
+
+            selected_blocks = top_p_block_mask_from_scores(
+                scores,
+                causal_candidates,
+                top_p=config.attention_top_p,
+                temperature=config.attention_top_p_temperature,
+            )
 
     allowed = None
     if materialize_dense_mask:

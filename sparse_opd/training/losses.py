@@ -233,6 +233,7 @@ def chunked_distillation_loss(
     ignore_index: int = -100,
     position_weight_alpha: float = 0.0,
     checkpoint_chunks: bool = True,
+    compact_selected_tokens: bool = False,
     compute_alignment_metrics: bool = False,
     kl_direction: str = "forward",
 ) -> DistillationLossOutput:
@@ -251,6 +252,11 @@ def chunked_distillation_loss(
         raise ValueError("labels must match hidden batch/sequence dimensions")
     if logit_chunk_size <= 0:
         raise ValueError("logit_chunk_size must be positive")
+    if compact_selected_tokens and position_weight_alpha != 0:
+        raise ValueError(
+            "compact_selected_tokens requires position_weight_alpha=0"
+        )
+
     shifted_labels = labels[:, 1:]
     valid_mask = shifted_labels.ne(ignore_index)
     token_count = valid_mask.sum().to(student_hidden.device)
@@ -295,6 +301,13 @@ def chunked_distillation_loss(
             continue
         teacher_chunk = None if teacher_hidden is None else teacher_hidden[:, start:end, :].detach()
         student_chunk = student_hidden[:, start:end, :]
+        if compact_selected_tokens:
+            student_chunk = student_chunk[chunk_mask].unsqueeze(0)
+            if teacher_chunk is not None:
+                teacher_chunk = teacher_chunk[chunk_mask].unsqueeze(0)
+            chunk_labels = chunk_labels[chunk_mask].unsqueeze(0)
+            chunk_mask = torch.ones_like(chunk_labels, dtype=torch.bool)
+
         def make_chunk_loss(
             frozen_teacher_chunk: torch.Tensor | None,
             frozen_labels: torch.Tensor,

@@ -20,11 +20,11 @@ def load_tokenizer(path, family):
     return AutoTokenizer.from_pretrained(path)
 
 
-def encode_prompt(tokenizer, row):
+def encode_prompt(tokenizer, row, *, enable_thinking: bool = True):
     if "prompt_ids" in row:
         return list(row["prompt_ids"])
     if "messages" in row:
-        options = {} if type(tokenizer).__name__ == "MistralCommonBackend" else {"enable_thinking": True}
+        options = {} if type(tokenizer).__name__ == "MistralCommonBackend" else {"enable_thinking": enable_thinking}
         return tokenizer.apply_chat_template(
             row["messages"], tokenize=True, add_generation_prompt=True, return_dict=False,
             **options,

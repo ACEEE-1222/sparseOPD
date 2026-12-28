@@ -36,7 +36,7 @@ def main():
     write_jsonl(output / "fixed.jsonl", visits)
     write_jsonl(output / "prompts.jsonl", [
         {key: value for key, value in row.items() if key not in
-         {"response", "response_ids", "text", "correct", "hit_cap"}}
+         {"response", "response_ids", "old_model_logprobs", "text", "correct", "hit_cap"}}
         for row in visits])
     totals = {source: sum(len(row["response_ids"]) for row in visits if row["source"] == source) for source in counts}
     total = sum(totals.values())
