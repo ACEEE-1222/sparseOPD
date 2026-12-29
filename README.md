@@ -4,8 +4,7 @@
 
 <p><strong>Learn from Your Better Self: On-Policy Recovery for Sparse Language Models</strong></p>
 
-<!-- Replace #citation with https://arxiv.org/abs/XXXX.XXXXX once posted on arXiv -->
-[![Paper](https://img.shields.io/badge/Paper-arXiv-b31b1b.svg)](#citation)
+[![Paper](https://img.shields.io/badge/Paper-arXiv:2612.45180-b31b1b.svg)](https://arxiv.org/abs/2612.45180)
 [![Project Page](https://img.shields.io/badge/Project-Page-1f6feb.svg)](https://aceee-1222.github.io/sparseOPD/)
 
 <p>
@@ -155,7 +154,10 @@ Pass `--dense` to `scripts/evaluate.sh` to evaluate `Dense Ref.` from the same c
   title={Learn from Your Better Self: On-Policy Recovery for Sparse Language Models},
   author={Hong, Zhiyi and Yang, Yi and Qiu, Quantong and Lou, Yihang and Hou, Jianye and Xia, Wenwen and Yang, Junwei and Li, Juntao},
   booktitle={International Conference on Learning Representations (ICLR)},
-  year={2027}
+  year={2027},
+  eprint={2612.45180},
+  archivePrefix={arXiv},
+  url={https://arxiv.org/abs/2612.45180}
 }
 ```
 
